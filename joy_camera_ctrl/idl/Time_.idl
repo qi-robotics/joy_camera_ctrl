@@ -1,0 +1,14 @@
+module builtin_interfaces {
+
+module msg {
+    
+module dds_ {
+
+struct Time_{
+    int32 sec;        // 与 ROS2 保持一致，使用 int32 而非 long
+    uint32 nanosec;   // 与 ROS2 保持一致，使用 uint32 而非 unsigned long
+};
+
+};
+};
+};

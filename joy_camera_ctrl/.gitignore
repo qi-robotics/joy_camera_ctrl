@@ -1,0 +1,10 @@
+build/
+gimbal_test_ui/build/
+.pids/
+photos/
+*.bak
+*.log
+*.o
+*.d
+*.tar.gz
+joy_camera_ctrl_deploy/

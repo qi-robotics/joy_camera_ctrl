@@ -1,0 +1,14 @@
+[Unit]
+Description=Joy Camera Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/workspace/joy_camera_ctrl
+ExecStart=%h/workspace/joy_camera_ctrl/build/joy_camera_ctrl --config %h/workspace/joy_camera_ctrl/config.yaml
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

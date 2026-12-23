@@ -1,0 +1,207 @@
+================================================================
+HTTP 协议文档（joy_camera_ctrl 项目）
+================================================================
+
+项目涉及三类 HTTP 交互:
+  A. 本程序(joy_camera_ctrl)对外提供的 HTTP 服务  端口: cfg.httpPort (默认 8080)
+  B. 本程序作为客户端主动发出的 HTTP 请求
+  C. gimbal_test_ui 测试工具用到的 HTTP 交互
+
+依赖库: 主程序用 httplib.h (cpp-httplib)；测试工具用 Qt5 QNetworkAccessManager。
+所有请求/响应体均为 JSON (application/json)，除非特别说明。
+
+
+================================================================
+A. 本程序对外提供的 HTTP 服务 (httplib::Server)
+================================================================
+监听地址: 0.0.0.0:<httpPort>   (httpHost/httpPort 见 config.yaml)
+静态文件: GET /files/capture/<相对路径> 映射到 photoDir 目录 (照片下载)
+
+----------------------------------------------------------------
+A1. POST /gimbal/move   调整位姿(绝对角度 + 可选变焦)
+----------------------------------------------------------------
+Header: Content-Type: application/json
+请求体:
+  {
+    "pose": {
+      "yaw":   <float>,   // 航向角(度), 可缺省
+      "pitch": <float>,   // 俯仰角(度), 可缺省
+      "roll":  <float>,   // 保留, 未使用
+      "focal_length": <int> // 可选, 1~255, 设置数码变焦
+    }
+  }
+说明:
+  - yaw / pitch 至少提供一个; 倒装(reverse)模式下角度取反
+  - 发送角度控制前自动停止当前速度控制
+  - 角度速度由 cfg.angleSpeed (默认 10, 单位 0.5°/s) 决定
+成功响应(200):
+  {"success":true,"pose":{"yaw":30.00,"pitch":-15.00,"roll":0.00}}
+失败响应(400):
+  {"success":false,"error":"empty body" | "missing pose field" |
+   "invalid pose format" | "need yaw and/or pitch in pose"}
+curl 示例:
+  curl -X POST http://127.0.0.1:8080/gimbal/move \
+       -H "Content-Type: application/json" \
+       -d '{"pose":{"yaw":30.0,"pitch":-15.0,"roll":0.0}}'
+
+----------------------------------------------------------------
+A2. POST /gimbal/center   云台回中
+----------------------------------------------------------------
+请求体: 无
+成功响应(200):
+  {"ok":true,"action":"center"}
+
+----------------------------------------------------------------
+A3. POST /gimbal/capture   拍照(可见光/热成像)并截帧
+----------------------------------------------------------------
+Header: Content-Type: application/json
+请求体:
+  {"camera_type":"visible" | "infrared"}   // 默认 visible
+说明: 用 ffmpeg 从对应 RTSP 流截一帧存 JPG，保存 photos/<YYYYMMDD>/，
+      吊装/倒装模式自动垂直翻转 (-vf vflip)，完成后触发上传/通知/报告。
+成功响应(200):
+  {
+    "success":true,
+    "image_path":"<绝对路径>",
+    "image_url":"http://<httpHost>:<httpPort>/files/capture/<日期>/<文件名>.jpg",
+    "timestamp":"2026-06-15T10:24:00.123",
+    "camera_type":"visible"
+  }
+失败响应(500):
+  {"success":false,"error":"infrared rtsp url not configured" |
+   "visible rtsp url not configured" | "camera capture failed"}
+
+----------------------------------------------------------------
+A4. GET /gimbal/pose   获取当前位姿 + 变焦
+----------------------------------------------------------------
+请求体: 无
+成功响应(200):
+  {
+    "success":true,
+    "pose":{"yaw":30.00,"pitch":-15.00,"roll":0.00,"focal_length":1},
+    "timestamp":"2026-06-11T12:00:00.000"
+  }
+失败响应(500):
+  {"success":false,"error":"gimbal not connected"}
+
+----------------------------------------------------------------
+A5. GET /files/capture/<relpath>   照片文件下载(静态挂载)
+----------------------------------------------------------------
+映射到 cfg.photoDir 目录，用于浏览器/工具拉取截帧图片。
+
+
+================================================================
+B. 本程序作为客户端主动发出的 HTTP 请求
+================================================================
+以下 URL 主机均由 config.yaml 对应字段配置，未配置则跳过(不发送)。
+
+----------------------------------------------------------------
+B1. ZLMediaKit 拉流代理注册 (启动时)
+----------------------------------------------------------------
+触发: 配置 zlm_host 时，在 start() 中调用 initStreamProxy()
+方法: POST http://<zlm_host>/index/api/addStreamProxy
+Header: Content-Type: application/x-www-form-urlencoded
+Body(表单):
+  vhost=__defaultVhost__&app=live&stream=<streamName>&url=<rtspUrl>
+调用两次:
+  - stream=camera_visible, url=cfg.rtsp_url
+  - stream=camera_ir,     url=cfg.rtsp_ir_url
+说明: 将相机 RTSP 流注册为 ZLM 的拉流代理，便于 Web/RTMP 分发。
+超时: 连接 3s / 读取 3s；期望响应 HTTP 200。
+
+----------------------------------------------------------------
+B2. 图片上传 (拍照后异步)
+----------------------------------------------------------------
+配置: image_upload_host
+方法: POST http://<image_upload_host>/api/upload
+Header: Content-Type: multipart/form-data
+表单字段:
+  file      : 截帧 JPG 二进制 (image/jpeg)
+  meter_type: "thermal"(红外) 或 "auto"(可见光)
+说明: 对接第三方温度表图片回传服务(见 API_DOC.md)。
+超时: 连接 5s / 读取 30s；期望响应 HTTP 200。
+
+----------------------------------------------------------------
+B3. 位姿上传 (手柄 A 键, 与拍照同时触发)
+----------------------------------------------------------------
+配置: attitude_upload_host   (config.yaml 中 attitude_upload_url)
+方法: POST http://<attitude_upload_host>/api/attitude
+Header: Content-Type: application/json
+Body:
+  {"yaw":<float>,"pitch":<float>,"roll":<float>}
+说明: 仅在已收到相机姿态(hasAttitude)时发送。
+超时: 连接 2s / 读取 2s；期望响应 HTTP 200。
+
+----------------------------------------------------------------
+B4. 截帧完成通知 (每次拍照后异步)
+----------------------------------------------------------------
+配置: capture_notify_host
+方法: POST http://<capture_notify_host>/api/capture
+Header: Content-Type: application/json
+Body:
+  {
+    "success":true,
+    "image_path":"<绝对路径>",
+    "image_url":"http://<httpHost>:<httpPort>/files/capture/...",
+    "timestamp":"2026-06-15T10:24:00.123",
+    "type":"visible" | "ir"
+  }
+超时: 连接 2s / 读取 5s；期望响应 HTTP 200。
+
+----------------------------------------------------------------
+B5. 拍照报告 (每次拍照后异步)
+----------------------------------------------------------------
+配置: capture_report_host
+方法: POST http://<capture_report_host>/api/manual/capture/report
+Header: Content-Type: application/json
+Body:
+  {"camera_type":"visible" | "infrared","image_path":"<绝对路径>","image_url":"<url>"}
+超时: 连接 2s / 读取 5s；期望响应 HTTP 200。
+
+
+================================================================
+C. gimbal_test_ui 测试工具用到的 HTTP 交互
+================================================================
+(Qt5 工具，主机/端口可配，默认 http://192.168.80.1:8080)
+
+C1. 作为客户端调用本程序服务(A 类):
+  - POST /gimbal/move      (sendAngle, 带 yaw/pitch/roll/focal_length)
+  - POST /gimbal/center    (sendCenter)
+  - POST /gimbal/capture   (sendCapture, body {"camera_type":...})
+  - GET  /gimbal/pose      (sendGetPose)
+  - GET  <image_url>       (截帧后下载图片显示, 来自 capture 响应 image_url)
+
+C2. 作为 TCP 服务端接收本程序推送(裸 HTTP, 非标准服务器):
+  - 端口 9001: 截帧通知监听, 接收 B4 的 POST /api/capture,
+    回复 "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", 再下载 image_url 显示
+  - 端口 9000(可配): 位姿监听, 接收 B3 的 POST /api/attitude,
+    解析 yaw/pitch/roll 显示, 回复 "HTTP/1.1 200 OK..."
+  (注: 工具侧用 QTcpServer 解析 HTTP POST body, 仅用于演示/调试)
+
+
+================================================================
+D. 第三方服务对接说明 (API_DOC.md)
+================================================================
+温度表图片回传服务 (BaseURL 示例 http://192.168.168.63:8080):
+  - GET  /api/health              健康检查
+  - POST /api/upload              multipart 上传图片(对应 B2)
+统一响应: {"status":200,"data":{...},"msg":"..."}
+仅 /api/upload 被程序实际调用(image_upload_host)。
+
+
+================================================================
+E. 配置项 (config.yaml) 对应 HTTP 字段
+================================================================
+  http.port              本程序 HTTP 服务端口 (默认 8080)
+  http.host              拼接 image_url 用的回送主机 (默认 127.0.0.1)
+  zlm_host               ZLM 拉流代理服务器地址 (B1)
+  image_upload_host      图片上传服务地址 (B2)
+  attitude_upload_url    位姿上传目标 (B3, 如 http://...:9000/api/attitude)
+  capture_notify_host    截帧通知目标 (B4)
+  capture_report_host    拍照报告目标 (B5)
+  rtsp_url / rtsp_ir_url 拍照截帧源 (A3)
+
+================================================================
+注: 内容与 joy_camera_ctrl/include/joy_camera_controller.h、
+    gimbal_test_ui/main.cpp、gimbal_http_api.txt、API_DOC.md 保持一致。
+================================================================

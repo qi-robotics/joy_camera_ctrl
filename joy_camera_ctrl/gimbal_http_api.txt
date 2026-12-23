@@ -1,0 +1,206 @@
+================================================================================
+  云卓云台相机控制 - HTTP API 接口文档
+  服务地址: http://<IP>:<PORT>  (默认 0.0.0.0:8080)
+================================================================================
+
+--------------------------------------------------------------------------------
+1. 调整位姿
+--------------------------------------------------------------------------------
+URL:    POST /gimbal/move
+Header: Content-Type: application/json
+
+请求体 (JSON):
+{
+    "pose": {
+        "yaw":    <float>,   // 航向角度 (度), 范围约 -360 ~ +360
+        "pitch":  <float>,   // 俯仰角度 (度), 范围约 -360 ~ +360
+        "roll":   <float>    // 滚转角度 (度), 当前未使用
+    }
+}
+
+说明:
+  - yaw 和 pitch 至少提供一个，也可同时提供
+  - 角度控制速度由配置文件 angle_speed 决定 (默认 10, 单位 0.5°/s)
+  - 发送角度控制时会自动停止当前速度控制
+
+成功响应 (200):
+{
+    "success": true,
+    "pose": { "yaw": <float>, "pitch": <float>, "roll": 0.00 }
+}
+
+失败响应 (400):
+{
+    "success": false,
+    "error": "missing pose field"
+}
+
+示例:
+  curl -X POST http://127.0.0.1:8080/gimbal/move \
+       -H "Content-Type: application/json" \
+       -d '{"pose": {"yaw": 30.0, "pitch": -15.0, "roll": 0.0}}'
+
+  curl -X POST http://127.0.0.1:8080/gimbal/move \
+       -H "Content-Type: application/json" \
+       -d '{"pose": {"yaw": 45.0, "pitch": 0.0, "roll": 0.0}}'
+
+  curl -X POST http://127.0.0.1:8080/gimbal/move \
+       -H "Content-Type: application/json" \
+       -d '{"pose": {"pitch": -20.0, "roll": 0.0}}'
+
+--------------------------------------------------------------------------------
+2. 云台回中
+--------------------------------------------------------------------------------
+URL:    POST /gimbal/center
+
+请求体: 无
+
+成功响应 (200):
+{
+    "ok": true,
+    "action": "center"
+}
+
+示例:
+  curl -X POST http://127.0.0.1:8080/gimbal/center
+
+--------------------------------------------------------------------------------
+3. 拍照 (可见光 / 热成像)
+--------------------------------------------------------------------------------
+URL:    POST /gimbal/capture
+Header: Content-Type: application/json
+
+请求体 (JSON):
+{
+    "camera_type": "<visible|infrared>"    // 必填
+}
+
+说明:
+  - 从 RTSP 视频流中截取一帧，保存为 JPG 图片
+  - camera_type 为 "visible" 时从可见光流截帧
+  - camera_type 为 "infrared" 时从红外热成像流截帧
+  - 图片保存在 photos/<YYYYMMDD>/ 目录下
+  - 吊装/倒装模式下自动垂直翻转
+  - 同步等待截帧完成后返回结果
+
+成功响应 (200):
+{
+    "success": true,
+    "image_path": "/home/ubuntu/workspace/joy_camera_ctrl/photos/20260615/vis_20260615_102400_123.jpg",
+    "image_url": "http://127.0.0.1:8080/files/capture/20260615/vis_20260615_102400_123.jpg",
+    "timestamp": "2026-06-15T10:24:00.123",
+    "camera_type": "visible"
+}
+
+失败响应 (500):
+{
+    "success": false,
+    "error": "camera capture failed"
+}
+
+示例 (可见光):
+  curl -X POST http://127.0.0.1:8080/gimbal/capture \
+       -H "Content-Type: application/json" \
+       -d '{"camera_type":"visible"}'
+
+示例 (热成像):
+  curl -X POST http://127.0.0.1:8080/gimbal/capture \
+       -H "Content-Type: application/json" \
+       -d '{"camera_type":"infrared"}'
+
+--------------------------------------------------------------------------------
+6. 获取云台位姿
+--------------------------------------------------------------------------------
+URL:    GET /gimbal/pose
+
+请求体: 无
+
+成功响应 (200):
+{
+    "success": true,
+    "pose": { "yaw": 30.00, "pitch": -15.00, "roll": 0.00 },
+    "timestamp": "2026-06-11T12:00:00.000"
+}
+
+失败响应 (500):
+{
+    "success": false,
+    "error": "gimbal not connected"
+}
+
+示例:
+  curl http://127.0.0.1:8080/gimbal/pose
+
+================================================================================
+  姿态数据推送
+================================================================================
+
+--------------------------------------------------------------------------------
+4. A键位姿上传 (手动触发)
+--------------------------------------------------------------------------------
+  按下手柄 A 键时，将当前最新姿态数据通过 HTTP POST 上传到指定 URL。
+  (与拍照同时触发)
+
+  配置文件: attitude_upload_url
+
+  上传请求格式 (POST):
+  目标URL: 由配置文件 attitude_upload_url 指定
+  Header:  Content-Type: application/json
+  Body:
+  {
+      "yaw":    <float>,   // 航向角度 (度)
+      "pitch":  <float>,   // 俯仰角度 (度)
+      "roll":   <float>    // 滚转角度 (度)
+  }
+
+  示例配置:
+    attitude_upload_url: "http://192.168.4.100:9000/api/attitude"
+
+================================================================================
+  启动参数
+================================================================================
+  ./joy_camera_ctrl [--config CONFIG_PATH]
+
+  --config PATH             配置文件路径 (默认: config.yaml)
+
+  注: 所有参数均从配置文件读取，不支持命令行覆盖
+
+================================================================================
+  配置文件 (config.yaml)
+================================================================================
+  camera:
+    ip: "192.168.144.108"         # 相机IP
+    port: 5000                    # 相机UDP端口
+    local_port: 6667              # 本地UDP端口
+    rtsp_url: "rtsp://192.168.144.108:554/stream=1"   # 可见光RTSP流
+    rtsp_ir_url: "rtsp://192.168.144.108:555/stream=2" # 热成像RTSP流
+
+  dds:
+    domain_id: 167                # DDS Domain ID
+    joy_topic: "rt/joy"           # Joy Topic
+    network_interface: "wlp9s0"   # 网卡
+    xml: "cyclonedds.xml"         # CycloneDDS 配置 (相对路径基于配置文件目录)
+
+  gimbal:
+    speed: 60.0                   # 默认速度 deg/s
+    speed_interval: 0.2           # 速度发送间隔 (秒)
+    dpad_deadzone: 0.3            # D-Pad 死区
+    angle_speed: 10               # 角度控制速度 (0.5°/s 单位)
+    mount_mode: "reverse"         # 安装模式: normal(正立), invert(吊装), reverse(倒装)
+
+  http:
+    port: 8080                    # HTTP 服务端口
+
+  photo_dir: "photos"             # 拍照保存目录
+
+  attitude_upload_url: "http://127.0.0.1:9000/api/attitude"  # A键位姿上传
+
+================================================================================
+  手柄按键映射
+================================================================================
+  D-Pad ↑↓    俯仰速度控制
+  D-Pad ←→    航向速度控制
+  A 按钮       可见光拍照 + 位姿上传
+  Y 按钮       热成像拍照
+  B 按钮       云台回中
+================================================================================

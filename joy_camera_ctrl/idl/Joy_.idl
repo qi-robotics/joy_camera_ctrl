@@ -1,0 +1,16 @@
+#include "Header_.idl"
+
+module sensor_msgs {
+module msg {
+module dds_ {
+
+// 对应ROS 2的sensor_msgs/Joy
+struct Joy_ {
+    std_msgs::msg::dds_::Header_ header;  // 标准消息头
+    sequence<float> axes;  // 轴数据
+    sequence<int32> buttons;  // 按钮数据（与ROS2 int32[]兼容）
+};
+    
+};
+};
+};

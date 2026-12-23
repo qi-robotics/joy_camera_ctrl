@@ -1,0 +1,51 @@
+# joy_camera_ctrl 配置文件
+# 云台控制器和手柄发布器共用此配置
+
+# 手柄参数
+joy:
+  device: "/dev/input/js0"   # 手柄设备路径
+  publish_rate: 20.0         # 发布频率 Hz
+
+# 相机参数
+camera:
+  ip: "192.168.144.108"
+  port: 5000
+  local_port: 6667
+  rtsp_url: "rtsp://192.168.144.108:554/stream=1"
+  rtsp_ir_url: "rtsp://192.168.144.108:555/stream=2"
+
+# DDS 参数 (手柄发布器和云台控制器共用)
+dds:
+  joy_topic: "rt/joy"
+  domain_id: 50
+  xml: "cyclonedds.xml"       # 相对路径基于此配置文件所在目录
+
+# 云台控制参数
+gimbal:
+  speed: 15.0        # 默认速度 deg/s
+  speed_interval: 0.2  # 速度发送间隔(秒)
+  dpad_deadzone: 0.3   # D-Pad 死区
+  angle_speed: 10     # 角度控制速度 (0.5deg/s 单位)
+  mount_mode: "reverse"
+
+# HTTP 服务
+http:
+  # 拍照后返回的图片访问地址 IP，客户端用此 URL 下载图片
+  host: "192.168.168.90"
+  port: 8080
+
+# 拍照保存目录
+photo_dir: "photos"
+
+# A键位姿上传 (按下A键时上传一次)
+attitude_upload_host: "127.0.0.1:9000"
+
+# 截帧完成通知 (A/Y键拍照完成后自动POST通知)
+capture_notify_host: "127.0.0.1:9001"
+capture_report_host: "127.0.0.1:8001"
+
+# ZLMediaKit RTMP 转推 (不配则不推流)
+# zlm_host 填 ZLM 所在机器 IP 或 host:8088（RTMP 默认 1935）
+image_upload_host: "127.0.0.1:8111"
+zlm_host: "192.168.80.1:8088"
+zlm_rtmp_port: 1935

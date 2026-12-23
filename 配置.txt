@@ -1,0 +1,31 @@
+场景 A：当前实际环境（WiFi 连接，组播被挡）
+必须改的全部位置：
+
+远端 B 机（192.168.110.246）
+~/.bashrc → ROS_DOMAIN_ID=51
+实际生效 xml（CYCLONEDDS_URI 指向的，如 /home/ubuntu/ljh/cyclonedds.xml）→ domain 51 + 绑 wlp3s0 + <Peers> 指向本机 192.168.110.41
+项目 cyclonedds.xml → domain 51 + <Peers> 指向本机
+config.yaml → domain_id: 51
+启动：bash stop_all.sh && bash start_all.sh
+本机
+~/.bashrc → ROS_DOMAIN_ID=51 + RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+新建 ~/cyclonedds.xml → domain 51 + 绑 wlp9s0 + <Peers> 指向远端 192.168.110.246
+启动：CYCLONEDDS_URI=file://$HOME/cyclonedds.xml ROS_DOMAIN_ID=51 ros2 run joy joy_node
+共 8 处（含 2 个启动命令）。
+
+场景 B：改用网线直连（组播可用）
+可以精简掉 Peer，最少改动：
+
+两端共同
+ROS_DOMAIN_ID=51（本机 .bashrc + 远端 .bashrc）
+远端 config.yaml → domain_id: 51
+远端 bash stop_all.sh && bash start_all.sh
+本机 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp + ros2 run joy joy_node（不设 CYCLONEDDS_URI，用默认）
+仅当多网卡怕选错口时才加
+本机 xml 绑有线口（如 eno1）+ 远端 xml 绑有线口（去掉 Peer）
+最少 4 处，第 5 项视网卡情况可选。
+
+一句话总结
+WiFi 场景：8 处（domain 统一 51 ×多处 + 两份 xml 加 Peer + 绑 WiFi 口 + 两个启动命令）。
+网线场景：最少 4 处（domain 统一 + config.yaml + 启动命令），xml/Peer 可不要，只在多网卡时保留绑网卡。
+核心三条永远少不了：domain 一致(51)、两端程序都起来、网络能互 ping。
